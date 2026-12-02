@@ -3,7 +3,7 @@ import { markdownLanguage } from '@codemirror/lang-markdown';
 import { keymap } from '@codemirror/view';
 import { compose, type TextChange } from '../../domain/documents';
 import { sourceFilesField } from './source-model';
-import { taskMarker } from './task-list';
+import { taskMarker } from './task-marker';
 
 type Node = ReturnType<typeof markdownLanguage.parser.parse>['topNode'];
 interface Source { base: number; end: number; text: string; doc: EditorState['doc']; nodes: Node[]; yaml: number }
@@ -17,8 +17,9 @@ function sources(state: EditorState): Source[] {
   });
 }
 function contains(node: Node, from: number, to = from) { return node.from <= from && node.to >= to; }
-function blocked(source: Source, from: number, to: number, inline = true) {
+function blocked(source: Source, from: number, to: number, inline = true, prefixOnly = false) {
   return from < source.yaml || source.nodes.some(node =>
+    !(prefixOnly && ['URL', 'HTMLTag'].includes(node.name)) &&
     ['FencedCode', 'CodeBlock', 'HTMLBlock', 'HTMLTag', 'LinkReference', 'URL', ...(inline ? ['InlineCode'] : [])].includes(node.name)
     && (['InlineCode', 'URL'].includes(node.name) ? contains(node, from, to) : from === to ? contains(node, from) : node.from < to && node.to > from));
 }
@@ -97,14 +98,14 @@ export const insertMarkdownLink: StateCommand = ({ state, dispatch }) => {
   return true;
 };
 
-type BlockStyle = 'bullet' | 'ordered' | 'quote' | number;
+type BlockStyle = 'bullet' | 'ordered' | 'quote' | 'plain' | number;
 export function formatLines(style: BlockStyle, mode: 'toggle' | 'set' = 'toggle'): StateCommand {
   return ({ state, dispatch }) => {
     if (state.readOnly) return true;
     const changes: TextChange[] = [], seen = new Set<number>(), selected: { source: Source; number: number }[] = [];
     for (const source of sources(state)) for (const range of state.selection.ranges) for (const line of selectedLines(source, range)) {
       const at = source.base + line.from;
-      if (seen.has(at) || blocked(source, line.from, line.to, false)) continue; seen.add(at);
+      if (seen.has(at) || blocked(source, line.from, line.to, false, style === 'plain')) continue; seen.add(at);
       if (mode === 'toggle' && !line.text.trim() && !range.empty) continue;
       if (source.nodes.some(node => /^SetextHeading/.test(node.name) && contains(node, line.from, line.to) && node.from !== line.from)) continue;
       selected.push({ source, number: line.number });
@@ -120,7 +121,7 @@ export function formatLines(style: BlockStyle, mode: 'toggle' | 'set' = 'toggle'
       const marker = markFor(source, number);
       return !!marker && (style === 'bullet' ? /^[-+*]$/.test(source.text.slice(marker.from, marker.to)) : /^\d+[.)]$/.test(source.text.slice(marker.from, marker.to)));
     };
-    const remove = mode === 'toggle' && selected.length > 0 && selected.every(({ source, number }) => isTarget(source, number));
+    const remove = style === 'plain' || mode === 'toggle' && selected.length > 0 && selected.every(({ source, number }) => isTarget(source, number));
     const rewritten = new Map<number, { source: Source; number: number; text: string }>(), removed: { source: Source; item: Node }[] = [], numbers = new Map<string, number>();
     for (const { source, number } of selected) {
       const line = source.doc.line(number), at = source.base + line.from;

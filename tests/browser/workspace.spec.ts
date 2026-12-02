@@ -3,6 +3,107 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import type { WorkspaceSession } from '../../src/domain/session';
 import { materialDraft, writeMaterial } from '../../src/domain/materials';
 
+test('本文フォントを両ペインへ適用し、文書・履歴・選択値を保持する', async ({ page }) => {
+  const original = '# フォント\n\n- [ ] ' + '長い項目の本文を折り返して表示します。'.repeat(18) + '\n\n`code`\n\n末尾';
+  const editor = await openMarkdown(page, original);
+  await editor.press('Control+End'); await page.keyboard.insertText('追記');
+  await page.getByRole('button', { name: '左右分割を切り替え', exact: true }).click();
+  const left = page.getByRole('region', { name: '左ペイン', exact: true }).getByRole('textbox', { name: '試験の手順の本文', exact: true });
+  const right = page.getByRole('region', { name: '右ペイン', exact: true }).getByRole('textbox', { name: '試験の手順の本文', exact: true });
+  await expect(left).toBeVisible(); await expect(right).toBeVisible();
+  const originalFont = await left.evaluate(element => getComputedStyle(element).fontFamily);
+  const menuFont = await page.getByRole('tab', { name: '試験の手順', exact: true }).first().evaluate(element => getComputedStyle(element).fontFamily);
+  const settings = page.getByRole('button', { name: '表示設定', exact: true });
+  const dialog = page.getByRole('dialog', { name: '表示設定', exact: true });
+  const select = dialog.getByRole('combobox', { name: '本文フォント', exact: true });
+  await settings.click(); await expect(select).toHaveValue(''); await select.selectOption('Meiryo');
+  await expect(dialog.getByLabel('プレビュー')).toHaveCSS('font-family', /^Meiryo,/);
+  await dialog.getByRole('button', { name: 'キャンセル', exact: true }).click();
+  await expect(left).toHaveCSS('font-family', originalFont);
+  await settings.click(); await select.selectOption('__custom__');
+  await expect(dialog.getByRole('button', { name: '適用', exact: true })).toBeDisabled();
+  await dialog.getByRole('textbox', { name: 'フォント名', exact: true }).fill('Courier New');
+  await dialog.getByRole('button', { name: '適用', exact: true }).click(); await expect(dialog).not.toBeVisible();
+  for (const pane of [left, right]) await expect(pane).toHaveCSS('font-family', /^"Courier New",/);
+  await expect(left.locator('.cm-preview-inline-code')).toHaveCSS('font-family', /Cascadia Code/);
+  await expect(page.getByRole('tab', { name: '試験の手順', exact: true }).first()).toHaveCSS('font-family', menuFont);
+
+  // The new typeface changes the prefix width, so verify real wrapped text positions.
+  await expect.poll(() => left.locator('.cm-list-line').evaluate(element => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT), rows = new Map<number, number>();
+    while (walker.nextNode()) {
+      const node = walker.currentNode as Text;
+      for (let i = 0; i < node.length; i++) {
+        if (!/[\u3000-\u9fff]/.test(node.data[i])) continue;
+        const range = document.createRange(); range.setStart(node, i); range.setEnd(node, i + 1);
+        const rect = range.getBoundingClientRect();
+        if (!rows.has(rect.top)) rows.set(rect.top, rect.left);
+      }
+    }
+    const positions = [...rows.values()];
+    return positions.length > 1 ? Math.max(...positions) - Math.min(...positions) : Infinity;
+  })).toBeLessThan(1.5);
+  await left.press('Control+z'); await expect(left).not.toContainText('追記');
+  await left.press('Control+s');
+  await expect.poll(() => page.evaluate(() => window.__laminaFixture.files['メモ/試験の手順.md'].content)).toBe(original);
+  await page.reload(); await expect(left).toHaveCSS('font-family', /^"Courier New",/);
+  await settings.click(); await expect(select).toHaveValue('__custom__');
+  await expect(dialog.getByRole('textbox', { name: 'フォント名', exact: true })).toHaveValue('Courier New');
+  await page.screenshot({ path: '.tools/qa/editor-font-settings.png' });
+  await select.selectOption(''); await dialog.getByRole('button', { name: '適用', exact: true }).click();
+  await expect(left).toHaveCSS('font-family', originalFont);
+});
+
+test('箇条書きの点を本文の中央に揃え、入れ子と折り返しでも下へずらさない', async ({ page }) => {
+  const editor = await openMarkdown(page, '# 表示確認\n\n- 短い項目\n    - 子の項目\n- 長い文章を折り返した場合も点は最初の行の中央に揃えます。'.repeat(1) + '長い本文です。'.repeat(40) + '\n\n末尾');
+  await editor.press('Control+End');
+  const alignments = await editor.locator('.cm-list-bullet').evaluateAll(elements => elements.map(element => {
+    const marker = element.getBoundingClientRect(), shape = getComputedStyle(element, '::after');
+    const matrix = new DOMMatrixReadOnly(shape.transform);
+    const range = document.createRange(), walker = document.createTreeWalker(element.closest('.cm-line')!, NodeFilter.SHOW_TEXT);
+    let text: Text | null = null;
+    while (walker.nextNode()) { const node = walker.currentNode as Text; if (!node.parentElement?.closest('.cm-list-bullet') && node.textContent?.trim()) { text = node; break; } }
+    if (!text) throw new Error('項目本文がありません');
+    const start = text.textContent!.search(/\S/); range.setStart(text, start); range.setEnd(text, start + 1); const body = range.getBoundingClientRect();
+    return { dot: marker.top + parseFloat(shape.top) + parseFloat(shape.height) / 2 + matrix.m42, body: body.top + body.height / 2 };
+  }));
+  expect(alignments).toHaveLength(3);
+  for (const alignment of alignments) expect(Math.abs(alignment.dot - alignment.body)).toBeLessThan(1.5);
+  await page.screenshot({ path: '.tools/qa/bullet-centering.png' });
+});
+
+for (const existing of [false, true]) test(`今日へのキャレットを見出し直下へ置く（${existing ? '既存の改行なし見出し' : '新しい月'}）`, async ({ page }) => {
+  await connectTestVault(page); await page.clock.setFixedTime(new Date('2026-12-02T01:00:00Z'));
+  if (existing) {
+    await page.evaluate(() => { window.__laminaFixture.files['テーマ/耐久性評価/2026-12.md'] = { content: '# 2026-12-02', revision: 'dec' }; });
+    await page.getByRole('button', { name: '保管庫を再読み込み', exact: true }).click(); await expect(page.locator('.app-shell')).not.toHaveAttribute('inert', '');
+  }
+  await page.getByRole('navigation', { name: 'テーマ', exact: true }).getByRole('button', { name: '耐久性評価', exact: true }).click();
+  await page.getByRole('button', { name: '今日へ', exact: true }).click();
+  const editor = page.getByRole('textbox', { name: '耐久性評価の本文', exact: true }); await expect(editor).toBeFocused();
+  const previous = await editor.evaluate(element => {
+    const anchor = window.getSelection()?.anchorNode, line = (anchor instanceof Element ? anchor : anchor?.parentElement)?.closest('.cm-line');
+    const lines = [...element.querySelectorAll('.cm-line')]; return lines[lines.indexOf(line!) - 1]?.textContent;
+  });
+  expect(previous).toContain('2026-12-02'); expect((await caretPosition(editor)).offset).toBe(0);
+  await page.keyboard.insertText('今日の記録'); await editor.press('Control+s');
+  const saved = () => page.evaluate(() => window.__laminaFixture.files['テーマ/耐久性評価/2026-12.md'].content);
+  await expect.poll(saved).toBe('# 2026-12-02\n今日の記録\n');
+  await page.getByRole('button', { name: '今日へ', exact: true }).click(); await editor.press('Control+s'); await expect.poll(saved).toBe('# 2026-12-02\n今日の記録\n');
+});
+
+test('アウトラインは文字サイズを維持して詰め、長い見出しも折り返して表示する', async ({ page }) => {
+  const editor = await openMarkdown(page, '# 記録\n\n' + Array.from({ length: 40 }, (_, i) => `## 条件${i + 1}\n本文\n`).join('\n') + '\n### ' + '長い見出し'.repeat(20));
+  await page.getByRole('tab', { name: '目次', exact: true }).click();
+  const outline = page.getByRole('navigation', { name: '本文の目次', exact: true }), buttons = outline.getByRole('button');
+  const rows = await buttons.evaluateAll(elements => elements.slice(0, 30).map(element => { const bounds = element.getBoundingClientRect(); return { top: bounds.top, bottom: bounds.bottom, height: bounds.height, font: getComputedStyle(element).fontSize }; }));
+  for (const row of rows) { expect(row.font).toBe('13px'); expect(row.height).toBeGreaterThanOrEqual(24); expect(row.height).toBeLessThanOrEqual(25); }
+  expect(rows.filter(row => row.bottom < 830).length).toBeGreaterThanOrEqual(25);
+  expect((await buttons.last().boundingBox())!.height).toBeGreaterThan(24);
+  await outline.getByRole('button', { name: '条件5', exact: true }).click(); await expect(editor).toBeFocused();
+  await page.screenshot({ path: '.tools/qa/compact-outline.png' });
+});
+
 test('実ファイル境界を代替したIPC経由で月別編集・保存・今日の生成が動く', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -668,16 +769,18 @@ test('タスクをチェックボックスで描画し、クリック・Ctrl+L�
   await editor.press('Control+s'); await expect.poll(saved).toBe(content.replace('- [ ] 未完了', '- [x] 未完了'));
   await editor.press('Control+z'); await editor.press('Control+s'); await expect.poll(saved).toBe(content);
   await editor.locator('.cm-line').filter({ hasText: /^- \[ \] 未完了$/ }).click(); await editor.press('End'); await editor.press('Control+l');
-  await expect(editor.getByRole('checkbox', { name: '未完了', exact: true })).toBeChecked();
-  await editor.press('Control+l'); await expect(editor.getByRole('checkbox', { name: '未完了', exact: true })).toHaveCount(0);
+  await expect(editor.getByRole('checkbox', { name: '未完了', exact: true })).toHaveCount(0);
+  await expect(editor.locator('.cm-line').filter({ hasText: /^未完了$/ })).toHaveCount(1);
+  await editor.press('Control+l'); await expect(editor.getByRole('checkbox', { name: '未完了', exact: true })).toBeChecked();
   await editor.press('Control+l'); await expect(editor.getByRole('checkbox', { name: '未完了', exact: true })).not.toBeChecked();
   await editor.press('Control+End'); await editor.press('Control+l');
-  await expect(editor.getByRole('checkbox', { name: '通常の本文', exact: true })).not.toBeChecked();
+  await expect(editor.getByRole('checkbox', { name: '通常の本文', exact: true })).toBeChecked();
   await expect(editor).toBeFocused(); await editor.press('End'); await editor.press('Enter');
   await page.keyboard.insertText('続きのタスク');
   await expect(editor.getByRole('checkbox', { name: '続きのタスク', exact: true })).not.toBeChecked();
+  await editor.getByRole('checkbox', { name: '続きのタスク', exact: true }).click();
   await editor.press('Control+l'); await editor.press('Control+s');
-  await expect.poll(saved).toBe(content.replace('通常の本文', '- [ ] 通常の本文\n- [x] 続きのタスク'));
+  await expect.poll(saved).toBe(content.replace('通常の本文', '- [x] 通常の本文\n- [ ] 続きのタスク'));
   await page.screenshot({ path: '.tools/qa/task-checkboxes.png' });
 });
 
@@ -704,10 +807,13 @@ test('チェック項目を含む月次ページで上下・クリック位置�
   await editor.locator('.cm-line').filter({ hasText: '確認 12' }).click(); await editor.press('Home');
   expect((await caretPosition(editor)).offset).toBe(6);
   await editor.press('Control+l');
-  await expect(editor.getByRole('checkbox', { name: '確認 12', exact: true })).toHaveCount(0);
-  expect((await caretPosition(editor)).offset).toBe(2);
-  await editor.press('Control+l');
   await expect(editor.getByRole('checkbox', { name: '確認 12', exact: true })).not.toBeChecked();
+  await editor.press('Control+l');
+  await expect(editor.getByRole('checkbox', { name: '確認 12', exact: true })).toHaveCount(0);
+  expect((await caretPosition(editor)).offset).toBe(0);
+  await editor.press('Control+l');
+  await expect(editor.getByRole('checkbox', { name: '確認 12', exact: true })).toBeChecked();
+  await editor.getByRole('checkbox', { name: '確認 12', exact: true }).click();
   await editor.getByRole('checkbox', { name: '確認 12', exact: true }).click();
   await expect(editor.getByRole('checkbox', { name: '確認 12', exact: true })).toBeChecked();
   await editor.press('Control+s');
@@ -719,11 +825,11 @@ test('Ctrl+Lで複数行をタスクにし、コード・YAML・見出しと区�
   const content = '---\ntitle: 記録\n---\n# タスク\n\n普通の項目\n- 箇条書き\n- [x] 完了\n\n```md\n- [ ] コード\n```';
   const editor = await openMarkdown(page, content);
   await editor.press('Control+a'); await editor.press('Control+l'); await editor.press('Control+s');
-  const converted = content.replace('普通の項目', '- [ ] 普通の項目').replace('- 箇条書き', '- [ ] 箇条書き');
+  const converted = content.replace('普通の項目', '- [x] 普通の項目').replace('- 箇条書き', '- [x] 箇条書き');
   const saved = () => page.evaluate(() => window.__laminaFixture.files['メモ/試験の手順.md'].content);
   await expect.poll(saved).toBe(converted); await expect(editor.getByRole('checkbox')).toHaveCount(3);
   await editor.press('Control+l'); await editor.press('Control+s');
-  await expect.poll(saved).toBe(converted.replace('- [ ] 普通の項目', '- [x] 普通の項目').replace('- [ ] 箇条書き', '- [x] 箇条書き'));
+  await expect.poll(saved).toBe(converted.replaceAll('- [x]', '- [ ]'));
   await editor.press('Control+z'); await editor.press('Control+s'); await expect.poll(saved).toBe(converted);
 });
 
@@ -1567,7 +1673,11 @@ test('ライブプレビューと記法の編集を切り替えても保存す�
   await expect(editor.locator('.cm-code-language')).toHaveText('ts');
   await expect(editor.locator('.cm-code-block .cm-preview-strong')).toHaveCount(0);
   await expect(editor.locator('.cm-list-bullet')).toHaveText(['-', '+', '*']);
-  expect(await editor.locator('.cm-list-bullet').evaluateAll(markers => markers.map(marker => getComputedStyle(marker, '::after').content))).toEqual(['"•"', '"•"', '"•"']);
+  const dots = await editor.locator('.cm-list-bullet').evaluateAll(markers => markers.map(marker => {
+    const shape = getComputedStyle(marker, '::after');
+    return { width: parseFloat(shape.width), height: parseFloat(shape.height), color: shape.backgroundColor };
+  }));
+  expect(dots.every(dot => dot.width > 2 && dot.width < 8 && Math.abs(dot.width - dot.height) < .1 && dot.color !== 'rgba(0, 0, 0, 0)')).toBeTruthy();
   await expect(editor.locator('.cm-line').filter({ hasText: '番号付きの項目' })).toHaveText('1. 番号付きの項目');
   await editor.press('Control+Home');
   await editor.press('ArrowDown');

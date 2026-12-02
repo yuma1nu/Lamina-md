@@ -25,7 +25,7 @@ export const editorLayout = ViewPlugin.fromClass(class {
       this.widths.clear();
     }
     if (metrics || update.state.field(listPrefixField) !== update.startState.field(listPrefixField) || this.quoted && update.selectionSet) this.decorations = this.build(update.view);
-    if (update.geometryChanged) this.measure(update.view);
+    if (update.geometryChanged || update.transactions.some(transaction => transaction.reconfigured)) this.measure(update.view);
   }
   private build(view: EditorView) {
     const state = view.state; this.quoted = false;

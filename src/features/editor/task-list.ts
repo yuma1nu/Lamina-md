@@ -2,13 +2,9 @@ import { EditorState, type StateCommand } from '@codemirror/state';
 import { commonmarkLanguage } from '@codemirror/lang-markdown';
 import { compose, type TextChange } from '../../domain/documents';
 import { sourceFilesField } from './source-model';
-
-/** Positions in the original Markdown; no synthetic characters enter the file. */
-export function taskMarker(text: string, markerTo: number) {
-  const lineEnd = text.indexOf('\n', markerTo);
-  const match = /^([ \t]+)\[([ xX])\](?:[ \t]+|$)/.exec(text.slice(markerTo, lineEnd < 0 ? text.length : lineEnd));
-  return match ? { checkFrom: markerTo + match[1].length + 1, bodyFrom: markerTo + match[0].length, checked: match[2] !== ' ' } : null;
-}
+import { formatLines } from './formatting';
+import { taskMarker } from './task-marker';
+export { taskMarker } from './task-marker';
 
 // Work against each physical source, including selections across month labels.
 function taskCommand(cycle: boolean): StateCommand { return ({ state, dispatch }) => {
@@ -45,17 +41,19 @@ function taskCommand(cycle: boolean): StateCommand { return ({ state, dispatch }
       const task = marker === undefined ? null : taskMarker(file.content, marker.to);
       const indentation = /^(?:[ \t]*>[ \t]?)*[ \t]*/.exec(line.text)![0].length;
       const insertion = marker === undefined ? line.from + indentation : marker.to + /^[ \t]*/.exec(file.content.slice(marker.to, line.to))![0].length;
-      lines.push({ from: segment.from, task, marker, normalize: !cycle && !!marker && !/^[-+*]$/.test(file.content.slice(marker.from, marker.to)), insertion: segment.from + insertion, prefix: marker === undefined ? '- [ ] ' : '[ ] ' });
+      const checkbox = cycle ? '[x] ' : '[ ] ';
+      lines.push({ from: segment.from, task, marker, normalize: !cycle && !!marker && !/^[-+*]$/.test(file.content.slice(marker.from, marker.to)), insertion: segment.from + insertion, prefix: (marker === undefined ? '- ' : '') + checkbox });
     }
   });
   if (!lines.length) return true;
-  const allTasks = lines.every(line => line.task), remove = cycle && lines.every(line => line.task?.checked);
+  const allTasks = lines.every(line => line.task);
+  // Remove both list marker and checkbox; promote any descendants so they
+  // remain editable lists rather than becoming indented code blocks.
+  if (cycle && allTasks && lines.every(line => !line.task!.checked)) return formatLines('plain')({ state, dispatch });
   const changes: TextChange[] = lines.flatMap(line => [
     ...(line.normalize ? [{ from: line.from + line.marker!.from, to: line.from + line.marker!.to, insert: '-' }] : []),
     ...(line.task
-    ? !cycle || !allTasks ? [] : remove
-      ? [{ from: line.from + line.task.checkFrom - 1, to: line.from + line.task.bodyFrom, insert: '' }]
-      : [{ from: line.from + line.task.checkFrom, to: line.from + line.task.checkFrom + 1, insert: 'x' }]
+    ? !cycle || !allTasks ? [] : [{ from: line.from + line.task.checkFrom, to: line.from + line.task.checkFrom + 1, insert: ' ' }]
     : [{ from: line.insertion, to: line.insertion, insert: line.prefix }]),
   ]);
   if (changes.length) {
@@ -65,7 +63,7 @@ function taskCommand(cycle: boolean): StateCommand { return ({ state, dispatch }
   return true;
 }; }
 
-/** Ctrl+L: no checkbox → unchecked → checked → no checkbox; keep the list structure. */
+/** Ctrl+L: checked → unchecked → plain text → checked. */
 export const markdownTaskToggle = taskCommand(true);
 /** Explicit conversion is idempotent and keeps existing completion states. */
 export const addTaskCheckboxes = taskCommand(false);

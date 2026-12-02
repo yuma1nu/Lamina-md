@@ -128,8 +128,8 @@ export function ensureToday(document: OpenDocument, date = localDate()): { docum
   if (existing) {
     const end = file.content.indexOf('\n', existing.from);
     if (end < 0) {
+      anchor = file.content.length + 1;
       file = { ...file, content: file.content + '\n\n' };
-      anchor = file.content.length;
     } else anchor = end + 1;
   } else {
     const next = headings.find(h => h.date > date);
@@ -139,7 +139,7 @@ export function ensureToday(document: OpenDocument, date = localDate()): { docum
     const prefix = before && !before.endsWith(eol + eol) ? (before.endsWith(eol) ? eol : eol + eol) : '';
     const addition = `${prefix}# ${date}${eol}${eol}`;
     file = { ...file, content: before + addition + file.content.slice(position) };
-    anchor = position + addition.length;
+    anchor = position + addition.length - eol.length;
   }
   files[index] = file;
   const segment = compose(files).segments[index];

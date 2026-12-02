@@ -1,5 +1,5 @@
 import { restoredHistory, retainHistory } from './editor-history';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChangeSet, Compartment, EditorState, StateField, Transaction } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, drawSelection, keymap, type DecorationSet } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory, redo } from '@codemirror/commands';
@@ -25,6 +25,11 @@ import { readMaterial } from '../../domain/materials';
 import { listCaretGuard, listCursorLeft, listPrefixField } from './list-navigation';
 import { editorLayout } from './editor-layout';
 import { EditorContextMenu, type ContextMenuTarget } from './EditorContextMenu';
+import { editorFontFamily, useEditorFont } from './editor-font';
+
+function editorFontTheme(name: string) {
+  return EditorView.theme({ '.cm-scroller': { fontFamily: editorFontFamily(name) } });
+}
 
 class MonthWidget extends WidgetType {
   constructor(readonly label: string) { super(); }
@@ -56,6 +61,9 @@ export function MarkdownEditor({ document, pane, jump, bodyOnly = false }: { doc
   const catalog = useWorkspace(state => state.catalog), documents = useWorkspace(state => state.documents);
   const split = useWorkspace(state => state.split), previousSplit = useRef(split);
   const editability = useRef(new Compartment()).current;
+  const font = useRef(new Compartment()).current;
+  const fontName = useEditorFont(state => state.name);
+  const fontTheme = useMemo(() => editorFontTheme(fontName), [fontName]);
   latest.current = document;
   useLayoutEffect(() => {
     const current = latest.current;
@@ -90,6 +98,7 @@ export function MarkdownEditor({ document, pane, jump, bodyOnly = false }: { doc
         selection: startingSelection,
         extensions: [
           editability.of([EditorState.readOnly.of(locked), EditorView.editable.of(!locked)]),
+          font.of(fontTheme),
           markdown({ addKeymap: false }), history(), restoredHistory(historyKey, compose(current.files).text), drawSelection(), noteIndexField.init(() => workspace.index()), noteCompletion((target, path) => void workspace.createLinkedNote(target, path, pane, true)), keymap.of([{ key: 'ArrowLeft', run: listCursorLeft }, { key: 'Enter', run: markdownEnter }, { key: 'Shift-Enter', run: markdownSoftBreak }, { key: 'Backspace', run: markdownBackspace }, { key: 'Delete', run: markdownDelete }, { key: 'Mod-l', run: markdownTaskToggle, preventDefault: true }, { key: 'Alt-ArrowUp', run: markdownListMoveUp, preventDefault: true }, { key: 'Alt-ArrowDown', run: markdownListMoveDown, preventDefault: true }, { key: 'Tab', run: markdownListIndent, shift: markdownListDedent }, { key: 'Mod-Shift-z', run: redo, preventDefault: true }, indentWithTab, ...defaultKeymap, ...historyKeymap]),
           markdownFormatting, indentUnit.of('    '), EditorState.tabSize.of(4),
           sourceFilesField.init(() => current.files),
@@ -131,7 +140,7 @@ export function MarkdownEditor({ document, pane, jump, bodyOnly = false }: { doc
           }),
           EditorView.theme({
             '&': { backgroundColor: 'transparent', color: 'var(--text)', height: '100%' },
-            '.cm-scroller': { fontFamily: 'var(--font-body)', lineHeight: '1.8', overflow: 'auto' },
+            '.cm-scroller': { lineHeight: '1.8', overflow: 'auto' },
             // Start with enough space for a saved scroll offset; measurement
             // then fits it to this pane while keeping the last three lines.
             '.cm-content': { padding: '16px 0 var(--editor-end-space, 100dvh)', maxWidth: '780px', margin: '0 auto', width: '100%', caretColor: '#e0e2de' },
@@ -168,6 +177,10 @@ export function MarkdownEditor({ document, pane, jump, bodyOnly = false }: { doc
     });
     return () => { stillRequested(); workspace.setEditorComposing(view, false); stopDrops(); window.removeEventListener('lamina-images-changed', imagesChanged); capture(view); retainHistory(historyKey, view.state); editor.current = null; view.destroy(); };
   }, [document.id, pane, bodyOnly]);
+  useLayoutEffect(() => {
+    const view = editor.current;
+    if (view && font.get(view.state) !== fontTheme) view.dispatch({ effects: font.reconfigure(fontTheme) });
+  }, [font, fontTheme]);
   useEffect(() => {
     editor.current?.dispatch({ effects: editability.reconfigure([EditorState.readOnly.of(locked), EditorView.editable.of(!locked)]) });
   }, [locked, document.id, editability]);

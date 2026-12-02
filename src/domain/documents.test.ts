@@ -45,6 +45,24 @@ describe('月別ファイルと連続した編集本文', () => {
 });
 
 describe('今日へ移動', () => {
+  it('新しい月でも見出しの直下へキャレットを置き、その行に入力できる', () => {
+    const result = ensureToday(theme(file('2026-11', '# 2026-11-30\n先月')), '2026-12-02');
+    const text = compose(result.document.files).text;
+    expect(text.slice(0, result.anchor).split('\n').at(-2)).toBe('# 2026-12-02');
+    const updated = applyChanges(result.document.files, [{ from: result.anchor, to: result.anchor, insert: '今日の記録' }]);
+    expect(updated[1].content).toBe('# 2026-12-02\n今日の記録\n');
+    expect(ensureToday(result.document, '2026-12-02').anchor).toBe(result.anchor);
+  });
+  it('改行のない既存見出しでも直下の行へ移動する', () => {
+    const result = ensureToday(theme(file('2026-12', '# 2026-12-02')), '2026-12-02');
+    expect(result.anchor).toBe('# 2026-12-02\n'.length);
+    expect(result.document.files[0].content).toBe('# 2026-12-02\n\n');
+  });
+  it('未来の見出しを壊さず、直下の空行へ入力する', () => {
+    const result = ensureToday(theme(file('2026-12', '# 2026-12-10\n予定')), '2026-12-02');
+    const updated = applyChanges(result.document.files, [{ from: result.anchor, to: result.anchor, insert: '今日の記録' }]);
+    expect(updated[0].content).toBe('# 2026-12-02\n今日の記録\n# 2026-12-10\n予定');
+  });
   it('月と見出しを一度だけ生成し、繰り返しで重複しない', () => {
     const first = ensureToday(theme(file('2026-10', '# 2026-10-31\n試験完了')), '2026-11-12');
     const second = ensureToday(first.document, '2026-11-12');

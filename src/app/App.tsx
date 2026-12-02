@@ -13,6 +13,7 @@ import { imagesChanged } from '../features/images/image-service';
 import { MaterialsView, MaterialPage, MaterialDetail } from '../features/materials/MaterialsView';
 import { MaterialDialog } from '../features/materials/MaterialDialog';
 import { focusActiveEditor, tabShortcut } from './tab-shortcuts';
+import { EditorFontSettings } from '../features/editor/EditorFontSettings';
 
 const MarkdownEditor = lazy(() => import('../features/editor/MarkdownEditor').then(module => ({ default: module.MarkdownEditor })));
 
@@ -108,7 +109,7 @@ export function App() {
     <main className="main-column">
       <header className="workspace-toolbar">
         <div className="breadcrumb"><button className="icon-button" aria-label={sidebar ? 'サイドバーを閉じる' : 'サイドバーを開く'} title={sidebar ? 'サイドバーを閉じる' : 'サイドバーを開く'} onClick={() => useWorkspace.setState({ sidebar: !sidebar })}><PanelLeftClose size={17} /></button><span>{active ? active.kind === 'theme' ? 'テーマ' : active.kind === 'note' ? 'メモ' : '資料' : 'Lamina.md'}</span>{active && <><ChevronRight size={12} /><strong>{active.label}</strong></>}</div>
-        <div className="toolbar-actions">{state.vault && <WorkspaceTools onEdit={setEditRequest} />}{active?.kind === 'theme' && <button className="today-button" onClick={() => workspace.today(active.id)}><CalendarDays size={15} />今日へ</button>}{active && <>{active.kind !== 'materials' && <ItemActions path={active.id} onEdit={setEditRequest} />}<button className="icon-button" aria-label="左右分割を切り替え" title="左右分割" aria-pressed={state.split} onClick={() => workspace.toggleSplit()}><Columns2 size={17} /></button><button className="icon-button" aria-label="右サイドバーを切り替え" title="バックリンク・目次" aria-pressed={showInspector} onClick={() => { if (compact) { useWorkspace.setState({ outline: true }); workspace.updatePreferences({ inspectorNarrow: !showInspector }); } else useWorkspace.setState({ outline: !state.outline }); }}><PanelRight size={17} /></button></>}</div>
+        <div className="toolbar-actions">{state.vault && <WorkspaceTools onEdit={setEditRequest} />}{active?.kind === 'theme' && <button className="today-button" onClick={() => workspace.today(active.id)}><CalendarDays size={15} />今日へ</button>}{active && <>{active.kind !== 'materials' && <ItemActions path={active.id} onEdit={setEditRequest} />}<button className="icon-button" aria-label="左右分割を切り替え" title="左右分割" aria-pressed={state.split} onClick={() => workspace.toggleSplit()}><Columns2 size={17} /></button><button className="icon-button" aria-label="右サイドバーを切り替え" title="バックリンク・目次" aria-pressed={showInspector} onClick={() => { if (compact) { useWorkspace.setState({ outline: true }); workspace.updatePreferences({ inspectorNarrow: !showInspector }); } else useWorkspace.setState({ outline: !state.outline }); }}><PanelRight size={17} /></button></>}<EditorFontSettings /></div>
       </header>
       <div className={`panes ${state.split ? 'split' : ''}`}>
         {state.split && <ResizeHandle kind="split" />}
