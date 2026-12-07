@@ -63,8 +63,22 @@ export const markdownEnter = withinSource(target => {
   return continueMarkup(local) || insertNewlineAndIndent(local);
 });
 export const markdownBackspace = withinSource(target => {
-  const item = currentListItem(target.state);
-  if (item && item.node.parent?.parent?.name === 'ListItem' && target.state.selection.main.head === item.line.from + item.contentFrom) return listIndent(target, false);
+  const { state, dispatch } = target;
+  const item = currentListItem(state);
+  const parent = item?.node.parent?.parent;
+  if (item && parent?.name === 'ListItem' && state.selection.main.head === item.line.from + item.contentFrom) {
+    const parentMarker = parent.getChild('ListMark');
+    if (parentMarker && parentMarker.from >= item.line.from) {
+      // Recover an item such as "- - task" created by a literal paste.
+      const marker = item.node.getChild('ListMark')!;
+      const whitespace = /^[ \t]*/.exec(state.sliceDoc(marker.to, item.line.to))![0];
+      const to = marker.to + whitespace.length;
+      const anchor = state.selection.main.head - (to - marker.from);
+      dispatch(state.update({ changes: { from: marker.from, to }, selection: { anchor }, scrollIntoView: true, userEvent: 'delete.dedent' }));
+      return true;
+    }
+    return listIndent(target, false);
+  }
   return deleteMarkupBackward(target);
 });
 export const markdownSoftBreak = withinSource(target => {

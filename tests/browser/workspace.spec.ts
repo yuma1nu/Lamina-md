@@ -3,6 +3,39 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import type { WorkspaceSession } from '../../src/domain/session';
 import { materialDraft, writeMaterial } from '../../src/domain/materials';
 
+test('コピーした箇条書きを月次ノートの子項目へ貼り付け、階層・タスク状態・Undoを保つ', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const source = '- 一\n    - 子\n- [x] 二';
+  const editor = await openMarkdown(page, source);
+  await editor.press('Control+a'); await editor.press('Control+c');
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(source);
+  const original = '# 2026-11-11\n\n- 貼り付け先\n    - ';
+  await page.evaluate(text => { window.__laminaFixture.files['テーマ/耐久性評価/2026-11.md'].content = text; }, original);
+  await page.getByRole('button', { name: '耐久性評価', exact: true }).click();
+  const theme = page.getByRole('textbox', { name: '耐久性評価の本文', exact: true });
+  await theme.press('Control+End'); await page.keyboard.press('Control+v');
+  await expect(theme.getByRole('checkbox', { name: '二', exact: true })).toBeChecked();
+  await expect(theme.locator('.cm-code-block, .cm-preview-quote')).toHaveCount(0);
+  const saved = () => page.evaluate(() => window.__laminaFixture.files['テーマ/耐久性評価/2026-11.md'].content);
+  await theme.press('Control+s');
+  await expect.poll(saved).toBe('# 2026-11-11\n\n- 貼り付け先\n    - 一\n        - 子\n    - [x] 二');
+  await theme.press('Control+z'); await theme.press('Control+s'); await expect.poll(saved).toBe(original);
+});
+
+test('重複した行頭記号をBackspaceで直し、本文メニューの貼り付けでも記号を重ねない', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const editor = await openMarkdown(page, '- - 既存');
+  await editor.press('Control+End'); await editor.press('Home'); await editor.press('Backspace');
+  const saved = () => page.evaluate(() => window.__laminaFixture.files['メモ/試験の手順.md'].content);
+  await editor.press('Control+s'); await expect.poll(saved).toBe('- 既存');
+  await page.evaluate(() => navigator.clipboard.writeText('- 新規\n- もう一項目'));
+  await editor.press('Home'); await editor.press('Shift+F10');
+  await page.getByRole('menu', { name: '本文の編集', exact: true }).getByRole('menuitem', { name: '貼り付け', exact: false }).click();
+  await expect(editor.locator('.cm-list-bullet')).toHaveCount(3);
+  await expect(editor).toBeFocused();
+  await editor.press('Control+s'); await expect.poll(saved).toBe('- 新規\n- もう一項目\n- 既存');
+});
+
 test('本文フォントを両ペインへ適用し、文書・履歴・選択値を保持する', async ({ page }) => {
   const original = '# フォント\n\n- [ ] ' + '長い項目の本文を折り返して表示します。'.repeat(18) + '\n\n`code`\n\n末尾';
   const editor = await openMarkdown(page, original);
@@ -196,6 +229,28 @@ test('IME変換中の再アクティブ化は更新を待ち、確定後も入�
   await page.clock.runFor(1500); await expect(editor).toBeFocused();
   await page.keyboard.insertText('の続き'); await editor.press('Control+s');
   expect(await page.evaluate(() => window.__laminaFixture.files['メモ/試験の手順.md'].content)).toBe('- [ ] 項目\n- [ ] 日本語の続き');
+});
+
+test('Windowsのタイトルには操作中のペインのタブ名を使う', async ({ page }) => {
+  await connectTestVault(page);
+  const windowTitle = () => page.evaluate(() => window.__laminaFixture.windowTitle);
+  await expect.poll(windowTitle).toBe('Lamina.md');
+
+  await page.getByRole('button', { name: '耐久性評価', exact: true }).click();
+  await expect.poll(windowTitle).toBe('耐久性評価 — Lamina.md');
+  await page.clock.setFixedTime(new Date(2026, 11, 2, 12));
+  await page.getByRole('button', { name: '今日へ', exact: true }).click();
+  const theme = page.getByRole('textbox', { name: '耐久性評価の本文', exact: true });
+  await expect(theme).toContainText('2026-12-02');
+  await expect.poll(windowTitle).toBe('耐久性評価 — Lamina.md');
+
+  await page.getByRole('navigation', { name: 'メモ', exact: true }).getByRole('button', { name: '試験の手順', exact: true }).click({ modifiers: ['Control', 'Alt'] });
+  await expect.poll(windowTitle).toBe('試験の手順 — Lamina.md');
+  await theme.click();
+  await expect.poll(windowTitle).toBe('耐久性評価 — Lamina.md');
+  await page.getByRole('button', { name: '試験の手順を閉じる', exact: true }).click();
+  await page.getByRole('button', { name: '耐久性評価を閉じる', exact: true }).click();
+  await expect.poll(windowTitle).toBe('Lamina.md');
 });
 
 test('Ctrl+Tab・数字・Ctrl+W・Ctrl+Shift+Tで保存しながらタブを操作できる', async ({ page }) => {

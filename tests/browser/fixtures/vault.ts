@@ -16,6 +16,7 @@ interface TestFixture {
   failure: boolean;
   sessionFailure: boolean;
   destroyed: number;
+  windowTitle?: string;
   operations: string[];
   holdSave: boolean;
   pendingSaves: number;
@@ -83,6 +84,7 @@ export async function connectTestVault(page: Page, installClock = true) {
           if (command === 'plugin:event|listen') { const id = ++fixture.counter; listeners.set(id, { event: String(args.event), handler: Number(args.handler) }); return id; }
           if (command === 'plugin:event|unlisten') return;
           if (command === 'plugin:window|destroy') { fixture.destroyed++; fixture.operations.push('destroy'); return; }
+          if (command === 'plugin:window|set_title') { fixture.windowTitle = String(args.value); return; }
           if (command === 'open_vault') return snapshot();
           if (command === 'read_image') {
             const image = fixture.images[String(args.path)]; if (!image) throw new Error('画像がありません');

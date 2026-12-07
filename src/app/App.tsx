@@ -29,6 +29,7 @@ export function App() {
   const modal = useRef<HTMLDialogElement>(null);
   const choosingVault = useRef(false);
   const activeId = state.panes[state.activePane].active, active = activeId ? state.documents[activeId] : null;
+  const windowTitle = active?.label ? `${active.label} — Lamina.md` : 'Lamina.md';
   const detailRequest = state.materialDetail;
   const detail = detailRequest && detailRequest.pane === state.activePane && detailRequest.documentId === activeId ? workspace.materials().materials.find(item => item.file.path === detailRequest.path) : null;
   const recent = localStorage.getItem('lamina.lastVault');
@@ -71,6 +72,9 @@ export function App() {
     });
     return () => { disposed = true; watchDisposed = true; watchStops.forEach(stop => stop()); stopSession(); clearTimeout(focusTimer); unlisten?.(); window.removeEventListener('keydown', keyboard); window.removeEventListener('keydown', tabs, true); window.removeEventListener('beforeunload', beforeUnload); window.removeEventListener('focus', focus); };
   }, []);
+  useEffect(() => {
+    if (isDesktop()) void getCurrentWindow().setTitle(windowTitle).catch(error => console.error('ウィンドウタイトルを更新できませんでした。', error));
+  }, [windowTitle]);
   useEffect(() => { focusActiveEditor(); }, [state.activePane, state.panes[0].active, state.panes[1].active]);
   useEffect(() => {
     if (creation && !modal.current?.open) modal.current?.showModal();

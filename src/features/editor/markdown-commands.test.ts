@@ -14,6 +14,12 @@ function editor(marked: string) {
 }
 
 describe('箇条書きの構造を保つ入力', () => {
+  it('同じ行に重なった箇条書きは本文の先頭でBackspaceすると一つに戻る', () => {
+    const edit = editor('- 親\n    - - |内容');
+    expect(edit.run(markdownBackspace)).toBe(true);
+    expect(edit.text()).toBe('- 親\n    - 内容');
+    expect(edit.state().selection.main.head).toBe('- 親\n    - '.length);
+  });
   it('番号付きタスクは未完了で継続し、空項目で終了・親へ戻る', () => {
     const edit = editor('1. [x] 確認|'); edit.run(markdownEnter); expect(edit.text()).toBe('1. [x] 確認\n2. [ ] ');
     edit.run(markdownEnter); expect(edit.text()).toBe('1. [x] 確認\n');

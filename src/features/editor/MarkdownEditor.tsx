@@ -23,6 +23,7 @@ import { materialEditor } from '../materials/material-editor';
 import { materialCommitted } from '../materials/material-service';
 import { readMaterial } from '../../domain/materials';
 import { listCaretGuard, listCursorLeft, listPrefixField } from './list-navigation';
+import { listPaste } from './list-paste';
 import { editorLayout } from './editor-layout';
 import { EditorContextMenu, type ContextMenuTarget } from './EditorContextMenu';
 import { editorFontFamily, useEditorFont } from './editor-font';
@@ -105,10 +106,11 @@ export function MarkdownEditor({ document, pane, jump, bodyOnly = false }: { doc
           listPrefixField, listCaretGuard, editorLayout,
           materials.extensions,
           imageExtensions(useWorkspace.getState().vault!.root, setImageRequest),
+          listPaste,
           EditorView.lineWrapping, monthly, livePreview, headingFolding, previewLinkEvents(url => void workspace.openResource(url), (target, path, pane, newTab, syntax) => void workspace.openInternalLink(target, path, pane, newTab, syntax), pane),
           EditorView.contentAttributes.of({ 'aria-label': `${current.label}の本文`, spellcheck: 'false' }),
           EditorState.transactionExtender.of(transaction =>
-            transaction.isUserEvent('input.indent') || transaction.isUserEvent('delete.dedent') || transaction.isUserEvent('input.image') || transaction.isUserEvent('input.material') || transaction.isUserEvent('input.task') || transaction.isUserEvent('input.format') || transaction.isUserEvent('move.list') || transaction.isUserEvent('delete.join')
+            transaction.isUserEvent('input.indent') || transaction.isUserEvent('delete.dedent') || transaction.isUserEvent('input.paste.list') || transaction.isUserEvent('input.image') || transaction.isUserEvent('input.material') || transaction.isUserEvent('input.task') || transaction.isUserEvent('input.format') || transaction.isUserEvent('move.list') || transaction.isUserEvent('delete.join')
               ? { annotations: isolateHistory.of('full') } : null),
           EditorState.transactionFilter.of(transaction => {
             if (!transaction.docChanged || transaction.annotation(Transaction.addToHistory) === false || transaction.annotation(materialCommitted)) return transaction;
