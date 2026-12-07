@@ -3,6 +3,16 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import type { WorkspaceSession } from '../../src/domain/session';
 import { materialDraft, writeMaterial } from '../../src/domain/materials';
 
+test('設定ストレージにアクセスできなくても起動画面を表示する', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', {
+      get() { throw new DOMException('Storage unavailable', 'SecurityError'); },
+    });
+  });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: '保管庫を開く', exact: true }).first()).toBeVisible();
+});
+
 test('コピーした箇条書きを月次ノートの子項目へ貼り付け、階層・タスク状態・Undoを保つ', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const source = '- 一\n    - 子\n- [x] 二';

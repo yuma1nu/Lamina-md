@@ -2,7 +2,7 @@ import { workspacePreferences, type WorkspacePreferences, type MaterialsPosition
 import { create } from 'zustand';
 import { applyChanges, compose, ensureToday, fromDisk, isDirty, serializeFile } from '../domain/documents';
 import type { OpenDocument, TextChange, ThemeEntry, VaultSnapshot } from '../domain/documents';
-import { desktop, type DesktopApi } from '../platform/desktop';
+import { desktop, readRecentVault, rememberVault, type DesktopApi } from '../platform/desktop';
 import { SaveQueue } from '../services/save-queue';
 import { preserveRefreshFocus } from './refresh-focus';
 import { sharePointOfficeType } from '../domain/sharepoint';
@@ -101,7 +101,7 @@ export class WorkspaceController {
   }
   resume(): Promise<void> {
     return this.startup ??= (async () => {
-      try { const root = localStorage.getItem('lamina.lastVault'); if (root) await this.openVault(root); }
+      try { const root = readRecentVault(); if (root) await this.openVault(root); }
       catch (error) { store.setState({ error: message(error) }); }
     })();
   }
@@ -394,7 +394,7 @@ export class WorkspaceController {
       const vault = await this.api.openVault(root, initialize);
       this.closedTabs = [];
       store.setState({ ...initial(), vault, busy: true });
-      localStorage.setItem('lamina.lastVault', vault.root);
+      rememberVault(vault.root);
       const read = await this.api.readCatalog();
       const catalog = await this.repairCatalog(read);
       store.setState({ catalog, vault: catalog.snapshot });

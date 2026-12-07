@@ -5,6 +5,19 @@ import type { WorkspaceSession } from '../domain/session';
 import type { Catalog, Operation } from '../domain/note-links';
 
 export const isDesktop = isTauri;
+
+const recentVaultKey = 'lamina.lastVault';
+
+export function readRecentVault(): string | null {
+  try { return localStorage.getItem(recentVaultKey); }
+  catch { return null; }
+}
+
+export function rememberVault(root: string): void {
+  try { localStorage.setItem(recentVaultKey, root); }
+  catch { /* The vault remains usable when WebView settings storage is unavailable. */ }
+}
+
 export interface DesktopApi {
   openVault(root: string, initialize: boolean): Promise<VaultSnapshot>;
   readFile(path: string): Promise<DiskFile>;
