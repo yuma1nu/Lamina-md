@@ -965,6 +965,22 @@ test('キーボードで見出しを個別・一括開閉し、展開直後に�
   await page.screenshot({ path: '.tools/qa/headings-folding.png' });
 });
 
+test('親子と後続の見出しを畳んだノートを再起動後に復元する', async ({ page }) => {
+  const editor = await openMarkdown(page, '# 親\n親の本文\n## 子\n子の本文\n# 後続\n後続の本文');
+  for (const title of ['子', '親', '後続']) {
+    await editor.getByRole('button', { name: `${title}を折り畳む`, exact: true }).click();
+  }
+  await page.evaluate(() => window.__laminaClose());
+  await expect.poll(() => page.evaluate(() => {
+    const session = JSON.parse(localStorage.getItem('lamina.test.workspace') ?? '{}');
+    return session.panes?.[0]?.tabs?.[0]?.view?.folds?.length;
+  })).toBe(3);
+  await page.reload();
+  await expect(editor.getByRole('button', { name: '後続を展開', exact: true })).toBeVisible();
+  await editor.getByRole('button', { name: '親を展開', exact: true }).click();
+  await expect(editor.getByRole('button', { name: '子を展開', exact: true })).toBeVisible();
+});
+
 test('テーマの折り畳みは月境界を越えず、タブ・再起動後も復元する', async ({ page }) => {
   await connectTestVault(page);
   await page.getByRole('button', { name: '耐久性評価', exact: true }).click();

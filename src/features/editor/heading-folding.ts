@@ -6,6 +6,13 @@ import { outlineHeadings } from '../../domain/outline';
 import { sourceFilesEffect, sourceFilesField } from './source-model';
 
 export interface HeadingFold { heading: number; from: number; to: number; title: string }
+
+export function foldEffects(ranges: readonly { from: number; to: number }[]) {
+  // RangeSet.between visits overlapping ranges in layers, not in document order.
+  // CodeMirror requires batched fold effects in ascending start position.
+  return [...ranges].sort((a, b) => a.from - b.from).map(range => foldEffect.of(range));
+}
+
 export function headingFolds(state: EditorState): HeadingFold[] {
   const files = state.field(sourceFilesField), { segments } = compose(files), headings = outlineHeadings(files);
   const stacks = new Map<string, typeof headings>(), nextHeadings = new Map<number, number>();
@@ -71,13 +78,14 @@ export const headingFolding: Extension = [
   EditorState.transactionExtender.of(tr => {
     if (!tr.docChanged) return null;
     const effects: StateEffect<{ from: number; to: number }>[] = [], ranges = tr.state.field(headingFoldField);
+    const replacements: HeadingFold[] = [];
     foldedRanges(tr.state).between(0, tr.state.doc.length, (from, to) => {
       const valid = ranges.find(range => range.from === from);
       if (valid?.to === to) return;
       effects.push(unfoldEffect.of({ from, to }));
-      if (valid && !(tr.state.selection.main.head > valid.from && tr.state.selection.main.head < valid.to)) effects.push(foldEffect.of(valid));
+      if (valid && !(tr.state.selection.main.head > valid.from && tr.state.selection.main.head < valid.to)) replacements.push(valid);
     });
-    return effects.length ? { effects } : null;
+    return effects.length ? { effects: [...effects, ...foldEffects(replacements)] } : null;
   }),
   headingToggles, keymap.of(foldKeymap),
 ];

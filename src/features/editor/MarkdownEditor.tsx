@@ -12,7 +12,7 @@ import { documentPosition, filePosition } from '../../domain/session';
 import { changesOf, sourceFilesEffect, sourceFilesField } from './source-model';
 import { livePreview, noteIndexEffect, noteIndexField, previewLinkEvents } from './live-preview';
 import { markdownBackspace, markdownDelete, markdownEnter, markdownListDedent, markdownListIndent, markdownListMoveUp, markdownListMoveDown, markdownSoftBreak } from './markdown-commands';
-import { headingFoldField, headingFolding } from './heading-folding';
+import { foldEffects, headingFoldField, headingFolding } from './heading-folding';
 import { markdownTaskToggle } from './task-list';
 import { markdownFormatting } from './formatting';
 import { noteCompletion } from './note-completion';
@@ -158,9 +158,9 @@ export function MarkdownEditor({ document, pane, jump, bodyOnly = false }: { doc
     const restoredFolds = (saved?.folds ?? []).flatMap(fold => {
       const from = documentPosition(current.files, fold.from), to = documentPosition(current.files, fold.to);
       const valid = view.state.field(headingFoldField).find(range => range.from === from && range.to === to);
-      return valid && !(view.state.selection.main.head > from && view.state.selection.main.head < to) ? [foldEffect.of(valid)] : [];
+      return valid && !(view.state.selection.main.head > from && view.state.selection.main.head < to) ? [valid] : [];
     });
-    if (restoredFolds.length) view.dispatch({ effects: restoredFolds });
+    if (restoredFolds.length) view.dispatch({ effects: foldEffects(restoredFolds) });
     editor.current = view;
     const stopDrops = materials.listenDrops();
     const imagesChanged = () => refreshImagePreview(view);
